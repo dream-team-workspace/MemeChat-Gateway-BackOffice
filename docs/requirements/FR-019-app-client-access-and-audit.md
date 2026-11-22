@@ -62,7 +62,7 @@ Out of scope:
    disabled when the fingerprint is absent. Manage app-client key opens the preparation dialog.
    Preparation reveals a copyable key while the previous one remains active. Activation
    refreshes the fingerprint while keeping the issued key available to publish in
-   `online_gateway_api_key`. A lost preparation response can be recovered by discarding the
+   `online_gateway_client_key`. A lost preparation response can be recovered by discarding the
    pending operation and preparing a fresh key.
 9. Admin audit and user activity load lazily when their tab is selected. Activity defaults to
    today and reloads when the selected date changes.
