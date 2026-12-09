@@ -1,0 +1,50 @@
+import { queryOptions } from "@tanstack/react-query";
+
+import { ataraxiaApi, ataraxiaKeys } from "../api/ataraxia.api";
+
+export const ataraxiaHealthQueryOptions = queryOptions({
+  queryKey: ataraxiaKeys.health,
+  queryFn: ataraxiaApi.health,
+});
+
+export const ataraxiaAssetsQueryOptions = (filters: Parameters<typeof ataraxiaApi.assets>[0]) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.assets, filters],
+    queryFn: () => ataraxiaApi.assets(filters),
+  });
+
+export const ataraxiaReleasesQueryOptions = (filters: Parameters<typeof ataraxiaApi.releases>[0]) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.releases, filters],
+    queryFn: () => ataraxiaApi.releases(filters),
+  });
+
+export const ataraxiaOffersQueryOptions = (filters: Parameters<typeof ataraxiaApi.offers>[0]) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.offers, filters],
+    queryFn: () => ataraxiaApi.offers(filters),
+  });
+
+export const ataraxiaRevisionsQueryOptions = (cursor?: string) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.revisions, cursor],
+    queryFn: () => ataraxiaApi.revisions({ cursor }),
+  });
+
+export const ataraxiaCustomersQueryOptions = (filters: Parameters<typeof ataraxiaApi.customers>[0]) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.customers, filters],
+    queryFn: () => ataraxiaApi.customers(filters),
+  });
+
+export const ataraxiaLibraryQueryOptions = (id: string) =>
+  queryOptions({
+    queryKey: ataraxiaKeys.library(id),
+    queryFn: () => ataraxiaApi.library(id),
+  });
+
+export const ataraxiaAuditQueryOptions = (cursor?: string) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.audit, cursor],
+    queryFn: () => ataraxiaApi.audit({ cursor }),
+  });

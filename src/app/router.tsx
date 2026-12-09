@@ -62,6 +62,30 @@ const ProviderDetailPage = lazyRouteComponent(
   () => import("@/features/providers"),
   "ProviderDetailPage",
 );
+const AtaraxiaCatalogPage = lazyRouteComponent(
+  () => import("@/features/ataraxia"),
+  "AtaraxiaCatalogPage",
+);
+const AtaraxiaReleasesPage = lazyRouteComponent(
+  () => import("@/features/ataraxia"),
+  "AtaraxiaReleasesPage",
+);
+const AtaraxiaOffersPage = lazyRouteComponent(
+  () => import("@/features/ataraxia"),
+  "AtaraxiaOffersPage",
+);
+const AtaraxiaPublishPage = lazyRouteComponent(
+  () => import("@/features/ataraxia"),
+  "AtaraxiaPublishPage",
+);
+const AtaraxiaLibraryPage = lazyRouteComponent(
+  () => import("@/features/ataraxia"),
+  "AtaraxiaLibraryPage",
+);
+const AtaraxiaAuditPage = lazyRouteComponent(
+  () => import("@/features/ataraxia"),
+  "AtaraxiaAuditPage",
+);
 const UsersPage = lazyRouteComponent(
   () => import("@/features/users"),
   "UsersPage",
@@ -205,6 +229,50 @@ const providerDetailRoute = createRoute({
   component: ProviderDetailPage,
 });
 
+const ataraxiaRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia",
+  beforeLoad: () => {
+    throw redirect({ to: "/ataraxia/catalog" });
+  },
+});
+
+const ataraxiaCatalogRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia/catalog",
+  component: AtaraxiaCatalogPage,
+});
+
+const ataraxiaReleasesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia/releases",
+  component: AtaraxiaReleasesPage,
+});
+
+const ataraxiaOffersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia/offers",
+  component: AtaraxiaOffersPage,
+});
+
+const ataraxiaPublishRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia/publish",
+  component: AtaraxiaPublishPage,
+});
+
+const ataraxiaLibraryRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia/library",
+  component: AtaraxiaLibraryPage,
+});
+
+const ataraxiaAuditRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/ataraxia/audit",
+  component: AtaraxiaAuditPage,
+});
+
 const usersRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/users",
@@ -275,6 +343,13 @@ const routeTree = rootRoute.addChildren([
     modelsRoute,
     providersRoute,
     providerDetailRoute,
+    ataraxiaRoute,
+    ataraxiaCatalogRoute,
+    ataraxiaReleasesRoute,
+    ataraxiaOffersRoute,
+    ataraxiaPublishRoute,
+    ataraxiaLibraryRoute,
+    ataraxiaAuditRoute,
     usersRoute,
     userRoute.addChildren([
       userIndexRoute,
