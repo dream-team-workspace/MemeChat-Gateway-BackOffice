@@ -668,7 +668,50 @@ Retries:
 4. Update feature code only after the schema change is green.
 5. Note breaking changes in the PR and in the roadmap risks.
 
-## 13. Open questions to resolve with the backend
+## 13. Ataraxia admin operations (T4 additions)
+
+The Ataraxia BFF surface stays `/api/admin/ataraxia/*` and calls only Gateway
+`/internal/admin/ataraxia/*`. Browser payloads stay camelCase; Gateway admin payloads stay
+snake_case.
+
+- **Trusted operator roles.** The BFF resolves the verified actor and Ataraxia roles
+  (`readonly`, `publisher`, `support`, `audit`) and sends `X-Admin-Actor` and
+  `X-Admin-Roles` (comma-separated) to Gateway. Browser-supplied actor/role headers are
+  discarded. Roles come from `ATARAXIA_OPERATOR_ROLES` (JSON map of email to role array) when
+  configured; otherwise local development gets all roles, and production uses verified
+  Access token `roles`/`groups` claims or falls back to `readonly`.
+  - `readonly` / all roles: health, catalog reads, releases, offers, revisions, sources,
+    build status.
+  - `publisher`: asset, preview, release, offer, publish, rollback, and build mutations.
+  - `support`: customer directory, library, grants, session list, and session revoke.
+  - `audit`: `/audit` and `/analytics`.
+  - Insufficient role returns `403 FORBIDDEN` before Gateway is contacted.
+- **Asset previews.** Asset schemas include `preview_model_path` ↔ `previewModelPath`.
+  Preview upload accepts `model/gltf-binary` after validating the GLB header (magic, version
+  2, declared length, JSON chunk). Images are capped at 4,000,000 bytes, preview GLB/MP4 at
+  6,000,000 bytes, and multipart release archives at 128 MiB (`413 PAYLOAD_TOO_LARGE`).
+- **Sources.** `GET /sources` → paginated `items` with `source_id`, `format`, `bytes`,
+  `sha256`, `rights_source`, `rights_cleared`, `xml_status`, `unresolved_mappings`,
+  `encryption_status`, `updated_at`. No bucket keys, URLs, or object locations.
+- **Builds.** `POST /assets/{assetId}/builds` with `{ source_id, content_version,
+  idempotency_key? }` → `202 { build_id }`. `GET /builds/{id}` → `build_id`, `asset_id`,
+  `source_id`, `content_version`, `status` (`pending`|`validated`|`failed`), optional
+  `sha256`, `archive_bytes`, `expanded_bytes`, `xml_status`, `unresolved_mappings`,
+  `rights_cleared`, `encryption_status`, `failure_code`, `failure_message`, `created_at`,
+  `updated_at`.
+- **Sessions.** `GET /customers/{accountId}/sessions` → paginated masked `ref`, `created_at`,
+  `expires_at`, `revoked_at`, `state` (`active`|`expired`|`revoked`); handles and digests are
+  never returned. `POST /sessions/{ref}/revoke` with `{ reason }` → `204`, repeat-safe,
+  requires `support`.
+- **Analytics.** `GET /analytics?from=YYYY-MM-DD&to=YYYY-MM-DD&interval=day` with optional
+  bounded `release`, `renderer`, `outcome` filters; dates are validated and the inclusive
+  range is capped at 31 days. Response: `from`, `to`, `interval`, `buckets[]`
+  (`bucket_start`, optional release/renderer/outcome, request/error/latency/byte/download/
+  install/mount metrics), `totals`, and `meta` (`consent_coverage`, `ingestion_lag_seconds`,
+  `missing_samples`, `delayed`). Empty, delayed, unavailable, and missing-sample states are
+  rendered distinctly in the console.
+
+## 14. Open questions to resolve with the backend
 
 1. Exact admin JSON field names/casing.
 2. Single-capability GET availability.

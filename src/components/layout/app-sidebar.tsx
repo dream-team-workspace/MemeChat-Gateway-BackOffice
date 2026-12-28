@@ -2,11 +2,16 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   AppWindow,
+  BookOpen,
   Boxes,
+  ClipboardList,
   Cpu,
   LayoutDashboard,
+  Package,
   Plug,
   Settings2,
+  Tags,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -24,6 +29,12 @@ type NavItem = {
     | "/app-clients"
     | "/models"
     | "/providers"
+    | "/ataraxia/catalog"
+    | "/ataraxia/releases"
+    | "/ataraxia/offers"
+    | "/ataraxia/publish"
+    | "/ataraxia/library"
+    | "/ataraxia/audit"
     | "/users"
     | "/operations";
   icon: LucideIcon;
@@ -35,6 +46,15 @@ const operateNav: NavItem[] = [
   { label: "App clients", to: "/app-clients", icon: AppWindow },
   { label: "Models", to: "/models", icon: Cpu },
   { label: "Providers", to: "/providers", icon: Plug },
+];
+
+const ataraxiaNav: NavItem[] = [
+  { label: "Catalog", to: "/ataraxia/catalog", icon: Boxes },
+  { label: "Releases", to: "/ataraxia/releases", icon: Package },
+  { label: "Offers & pricing", to: "/ataraxia/offers", icon: Tags },
+  { label: "Publish & rollback", to: "/ataraxia/publish", icon: Upload },
+  { label: "Customer library", to: "/ataraxia/library", icon: BookOpen },
+  { label: "Delivery health & audit", to: "/ataraxia/audit", icon: ClipboardList },
 ];
 
 const supportNav: NavItem[] = [{ label: "Users", to: "/users", icon: Users }];
@@ -120,6 +140,11 @@ export function AppSidebar({ mobile = false, onClose, onNavigate }: AppSidebarPr
           Operate
         </p>
         <div className="space-y-1">{renderNav(operateNav)}</div>
+
+        <p className="px-3 pb-2 pt-6 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          Ataraxia
+        </p>
+        <div className="space-y-1">{renderNav(ataraxiaNav)}</div>
 
         <p className="px-3 pb-2 pt-6 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           Support

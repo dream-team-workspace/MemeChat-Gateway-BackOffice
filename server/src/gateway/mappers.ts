@@ -3,6 +3,7 @@ const PRESERVE_KEYS = new Set([
   "fair_use",
   "fairUse",
   "config",
+  "translations",
   "before_state",
   "beforeState",
   "after_state",
@@ -10,7 +11,7 @@ const PRESERVE_KEYS = new Set([
 ]);
 
 function snakeToCamel(key: string) {
-  return key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  return key.replace(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase());
 }
 
 function camelToSnake(key: string) {
