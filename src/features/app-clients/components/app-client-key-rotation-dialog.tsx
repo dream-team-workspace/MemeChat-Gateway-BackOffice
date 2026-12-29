@@ -157,7 +157,7 @@ export function AppClientKeyRotationDialog({
         ) : null}
         {rotation.stage === "active" ? (
           <p role="status">
-            The new key is active. Publish the copied value as <code>online_gateway_api_key</code> in
+            The new key is active. Publish the copied value as <code>online_gateway_client_key</code> in
             Firebase Remote Config before closing this dialog.
           </p>
         ) : null}
