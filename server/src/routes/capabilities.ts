@@ -12,19 +12,19 @@ import {
 } from "../../../shared/admin-api/index.js";
 import { adminFetch } from "../gateway/live.js";
 import { camelize, listItems, toApiBody } from "../gateway/mappers.js";
-import type { AppEnv } from "../types.js";
+import type { Actor, AppEnv } from "../types.js";
 import { jsonBody, normalizePage, readPageQuery } from "./helpers.js";
 
 const capabilities = new Hono<AppEnv>();
 
 async function liveCapability(
   id: string,
-  actor: string,
+  actor: Actor,
   requestId: string,
 ): Promise<Capability> {
   const raw = await adminFetch(
     "/internal/admin/capabilities/" + encodeURIComponent(id),
-    { email: actor },
+    actor,
     { requestId },
   );
   return capabilitySchema.parse(camelize(raw));
@@ -45,7 +45,7 @@ capabilities.get("/:id", async (c) => {
   return c.json(
     await liveCapability(
       c.req.param("id"),
-      c.get("actor").email,
+      c.get("actor"),
       c.get("requestId"),
     ),
   );
@@ -94,7 +94,7 @@ capabilities.put("/:id/providers", async (c) => {
     },
   );
   return c.json(
-    await liveCapability(id, c.get("actor").email, c.get("requestId")),
+    await liveCapability(id, c.get("actor"), c.get("requestId")),
   );
 });
 

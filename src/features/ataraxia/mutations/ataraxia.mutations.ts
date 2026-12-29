@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
 import type {
+  AtaraxiaCreateBuildInput,
   AtaraxiaCustomerGrantInput,
   AtaraxiaCustomerLibrary,
+  AtaraxiaSessionRevokeInput,
   AtaraxiaUpdateAssetInput,
   AtaraxiaUpdateOfferInput,
 } from "@shared/admin-api";
@@ -96,5 +98,23 @@ export function useChangeAtaraxiaGrant(id: string) {
   return useMutation({
     mutationFn: (input: AtaraxiaCustomerGrantInput) => ataraxiaApi.changeGrant(id, input),
     onSuccess: save,
+  });
+}
+
+export function useStartAtaraxiaBuild() {
+  const invalidate = useInvalidateAtaraxia(ataraxiaKeys.builds);
+  return useMutation({
+    mutationFn: ({ assetId, input }: { assetId: string; input: AtaraxiaCreateBuildInput }) =>
+      ataraxiaApi.startBuild(assetId, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRevokeAtaraxiaSession(accountId: string) {
+  const invalidate = useInvalidateAtaraxia(ataraxiaKeys.sessions(accountId));
+  return useMutation({
+    mutationFn: ({ ref, input }: { ref: string; input: AtaraxiaSessionRevokeInput }) =>
+      ataraxiaApi.revokeSession(ref, input),
+    onSuccess: invalidate,
   });
 }

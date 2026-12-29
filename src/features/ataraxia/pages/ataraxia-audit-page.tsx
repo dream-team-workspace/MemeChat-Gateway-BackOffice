@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime, formatNumber } from "@/lib/format";
 
+import { AtaraxiaAnalyticsPanel } from "../components/ataraxia-analytics-panel";
 import { AtaraxiaPagination, AtaraxiaQueryState } from "../components/ataraxia-query-state";
 import { useAtaraxiaCursor } from "../hooks/use-ataraxia-cursor";
 import { readableValue } from "../lib/ataraxia-format";
@@ -50,6 +51,8 @@ export function AtaraxiaAuditPage() {
           {health.data ? <DeliveryHealth health={health.data} /> : null}
         </AtaraxiaQueryState>
       </section>
+
+      <AtaraxiaAnalyticsPanel />
 
       <section aria-labelledby="ataraxia-operator-audit" className="space-y-3">
         <h2 id="ataraxia-operator-audit" className="text-sm font-semibold">Operator audit log</h2>

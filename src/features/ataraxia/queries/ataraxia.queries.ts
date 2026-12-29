@@ -48,3 +48,31 @@ export const ataraxiaAuditQueryOptions = (cursor?: string) =>
     queryKey: [...ataraxiaKeys.audit, cursor],
     queryFn: () => ataraxiaApi.audit({ cursor }),
   });
+
+export const ataraxiaSourcesQueryOptions = (cursor?: string) =>
+  queryOptions({
+    queryKey: [...ataraxiaKeys.sources, cursor],
+    queryFn: () => ataraxiaApi.sources({ cursor }),
+  });
+
+export const ataraxiaBuildQueryOptions = (buildId: string) =>
+  queryOptions({
+    queryKey: ataraxiaKeys.build(buildId),
+    queryFn: () => ataraxiaApi.build(buildId),
+    enabled: buildId.length > 0,
+    refetchInterval: (query) =>
+      query.state.data?.status === "pending" ? 2_000 : false,
+  });
+
+export const ataraxiaSessionsQueryOptions = (accountId: string) =>
+  queryOptions({
+    queryKey: ataraxiaKeys.sessions(accountId),
+    queryFn: () => ataraxiaApi.sessions(accountId, {}),
+  });
+
+export const ataraxiaAnalyticsQueryOptions =
+  (filters: Parameters<typeof ataraxiaApi.analytics>[0]) =>
+    queryOptions({
+      queryKey: [...ataraxiaKeys.analytics, filters],
+      queryFn: () => ataraxiaApi.analytics(filters),
+    });

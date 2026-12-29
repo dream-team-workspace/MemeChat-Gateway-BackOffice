@@ -1,7 +1,12 @@
+import { z } from "zod";
+
 import {
+  ataraxiaAnalyticsSchema,
   ataraxiaAssetPageSchema,
   ataraxiaAssetSchema,
   ataraxiaAuditPageSchema,
+  ataraxiaBuildAcceptedSchema,
+  ataraxiaBuildSchema,
   ataraxiaCustomerLibrarySchema,
   ataraxiaCustomerPageSchema,
   ataraxiaHealthSchema,
@@ -12,14 +17,19 @@ import {
   ataraxiaReleaseSchema,
   ataraxiaRevisionPageSchema,
   ataraxiaRevisionSchema,
+  ataraxiaSessionPageSchema,
+  ataraxiaSourcePageSchema,
+  type AtaraxiaAnalyticsQuery,
   type AtaraxiaAssetAvailability,
   type AtaraxiaCreateAssetInput,
+  type AtaraxiaCreateBuildInput,
   type AtaraxiaCreateOfferInput,
   type AtaraxiaCustomerGrantInput,
   type AtaraxiaOfferCategory,
   type AtaraxiaPublishInput,
   type AtaraxiaReleaseMetadata,
   type AtaraxiaRollbackInput,
+  type AtaraxiaSessionRevokeInput,
   type AtaraxiaSlot,
   type AtaraxiaUpdateAssetInput,
   type AtaraxiaUpdateOfferInput,
@@ -40,6 +50,11 @@ export type AssetFilters = PageFilters & {
 type ReleaseFilters = PageFilters & { assetId?: string };
 type OfferFilters = PageFilters & { offerCategory?: AtaraxiaOfferCategory };
 type CustomerFilters = PageFilters & { query?: string };
+type AnalyticsFilters = Pick<AtaraxiaAnalyticsQuery, "from" | "to"> & {
+  release?: string;
+  renderer?: string;
+  outcome?: string;
+};
 
 function listPath(path: string, filters: Record<string, string | undefined>) {
   const query = new URLSearchParams();
@@ -112,6 +127,35 @@ export const ataraxiaApi = {
     apiRequest(customerPath(id) + "/grants", ataraxiaCustomerLibrarySchema, json("POST", input)),
   audit: (filters: PageFilters) =>
     apiRequest(listPath("/audit", filters), ataraxiaAuditPageSchema),
+  sources: (filters: PageFilters) =>
+    apiRequest(listPath("/sources", filters), ataraxiaSourcePageSchema),
+  startBuild: (assetId: string, input: AtaraxiaCreateBuildInput) =>
+    apiRequest(assetPath(assetId) + "/builds", ataraxiaBuildAcceptedSchema, json("POST", input)),
+  build: (buildId: string) =>
+    apiRequest(basePath + "/builds/" + encodeURIComponent(buildId), ataraxiaBuildSchema),
+  sessions: (id: string, filters: PageFilters) =>
+    apiRequest(
+      listPath("/customers/" + encodeURIComponent(id) + "/sessions", filters),
+      ataraxiaSessionPageSchema,
+    ),
+  revokeSession: (ref: string, input: AtaraxiaSessionRevokeInput) =>
+    apiRequest(
+      basePath + "/sessions/" + encodeURIComponent(ref) + "/revoke",
+      z.null(),
+      json("POST", input),
+    ),
+  analytics: (filters: AnalyticsFilters) => {
+    const query = new URLSearchParams({
+      from: filters.from,
+      to: filters.to,
+      interval: "day",
+    });
+    for (const key of ["release", "renderer", "outcome"] as const) {
+      const value = filters[key];
+      if (value) query.set(key, value);
+    }
+    return apiRequest(basePath + "/analytics?" + query, ataraxiaAnalyticsSchema);
+  },
 };
 
 export const ataraxiaKeys = {
@@ -123,5 +167,10 @@ export const ataraxiaKeys = {
   customers: ["ataraxia", "customers"] as const,
   libraries: ["ataraxia", "libraries"] as const,
   library: (id: string) => ["ataraxia", "libraries", id] as const,
+  sessions: (id: string) => ["ataraxia", "sessions", id] as const,
   audit: ["ataraxia", "audit"] as const,
+  sources: ["ataraxia", "sources"] as const,
+  builds: ["ataraxia", "builds"] as const,
+  build: (id: string) => ["ataraxia", "builds", id] as const,
+  analytics: ["ataraxia", "analytics"] as const,
 };

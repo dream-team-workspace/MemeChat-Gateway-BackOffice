@@ -53,7 +53,9 @@ an app-owned login session.
 | GET | `/api/admin/app-clients/:id` | `GET .../app-clients/{id}` | `AppClient` |
 | PUT | `/api/admin/app-clients/:id` | `PUT .../app-clients/{id}` | `AppClient` |
 | DELETE | `/api/admin/app-clients/:id` | `DELETE .../app-clients/{id}` | `{deleted}` |
-| POST | `/api/admin/app-clients/:id/key/rotate` | `POST .../app-clients/{id}/key/rotate` | `AppClient` with one-time `clientKey` |
+| POST | `/api/admin/app-clients/:id/key/prepare` | `POST .../app-clients/{id}/key/prepare` | `{rotationId, clientKey}` (201) |
+| POST | `/api/admin/app-clients/:id/key/activate` | `POST .../app-clients/{id}/key/activate` | `{rotationId, keyRotatedAt}` |
+| POST | `/api/admin/app-clients/:id/key/cancel` | `POST .../app-clients/{id}/key/cancel` | `{rotationId, cancelled: true}` |
 | GET | `/api/admin/app-clients/:id/audit` | `GET .../app-clients/{id}/audit?limit=&cursor=` | `{items,nextCursor}` |
 | GET | `/api/admin/app-clients/:id/activity` | `GET .../app-clients/{id}/activity?limit=&cursor=&date=dd_mm_yyyy` | `{items,nextCursor}` |
 | GET | `/api/admin/models` | `GET /internal/admin/models` | `Model[]` |
@@ -83,7 +85,7 @@ unrouted ability the provider/model fields are `null` and `enabled` is false. Th
 `capabilities` matrix remains on the payload as a rollout mirror. A create/update body may
 send `routes` (snake_case upstream) or `capabilities`; a supplied route set is authoritative
 and is mirrored into the legacy matrix in the same transaction. `PUT .../routes` replaces the
-complete set and accepts only complete enabled rows (max five); unknown abilities, duplicate
+complete set and accepts only complete enabled rows (up to six with Web search); unknown abilities, duplicate
 abilities, and provider/model/ability mismatches return 422.
 `requireFirebaseUid` (gateway input `require_firebase_uid`) is part of the app-client
 create/update body. When true, `/v1` requires the app-asserted `X-Firebase-Uid` header;
@@ -92,11 +94,17 @@ when false, the header is optional context.
 Metadata edits must include the current `routes` when the client has them; otherwise the
 gateway derives routes from the legacy matrix and may replace the operator's selection.
 
-Create and rotate responses include a one-time `clientKey` (40 lowercase hex). List/get return
-only `keyRotatedAt`; the plaintext key is never recoverable. The app authenticates
-`/v1/*` with `X-App-Client-Key: <key>`. `APP_CLIENT_AUTH=required` rejects missing or unknown
-keys with 401; an enabled client is still rejected for an unmapped capability with 403
-`CAPABILITY_NOT_IN_PLAN`. Rotation invalidates the previous key immediately.
+Create and prepare responses reveal `clientKey` once as 40 lowercase hex characters. List and
+detail show `keyRotatedAt` and the stored `clientKeySha1` fingerprint. Apps authenticate
+`/v1/*` with the issued key in `X-App-Client-Key`. `APP_CLIENT_AUTH=required` rejects missing or
+unknown keys with 401. An unmapped capability returns 403 `CAPABILITY_NOT_IN_PLAN`.
+
+Key preparation and cancellation forward `{rotationId}` unchanged. Activation forwards
+`{rotationId, clientKey}` unchanged. Key endpoints require the existing admin actor and return
+`Cache-Control: no-store`. Preparation keeps the existing key active. Activation changes the
+active key and refreshes the client detail. Retry uncertain activation with the same ID and
+key. A pending operation whose key was lost can be cancelled by ID. The legacy rotate
+endpoint returns 409 `KEY_PREPARATION_REQUIRED` on the current gateway.
 
 **Provider list vs detail.** `GET /providers` returns `ProviderStatus` rows: `kind`,
 `configured`, `hasApiKey`, `apiKeyHint`, `apiKeyUpdatedAt`, health, and a compact
@@ -171,7 +179,7 @@ export interface Capability {
   updatedAt: IsoDateTime;
 }
 
-export type ProviderKind = "llm" | "tts" | "stt" | "embeddings" | "vector";
+export type ProviderKind = "llm" | "tts" | "stt" | "embeddings" | "vector" | "search";
 
 export interface ProviderModel {
   providerId: string;
@@ -208,7 +216,7 @@ export interface Provider {
 export interface Ability {
   id: string;
   displayName: string;
-  kind: "chat" | "tts" | "stt" | "embeddings" | "vector" | string;
+  kind: "chat" | "tts" | "stt" | "embeddings" | "vector" | "search" | string;
   sortOrder: number;
   enabled: boolean;
   models: ProviderModel[];
@@ -560,7 +568,7 @@ Content-Type: application/json
 ```
 
 The BFF converts to `provider_id`/`model_id`. The complete set is replaced; omitted abilities
-are unrouted. The response is the updated `AppClient` with all five route rows (nulls for
+are unrouted. The response is the updated `AppClient` with all gateway ability rows (nulls for
 unrouted abilities) and the mirrored legacy matrix.
 
 ### 8.7 Legacy app-picker model PUT
@@ -660,7 +668,50 @@ Retries:
 4. Update feature code only after the schema change is green.
 5. Note breaking changes in the PR and in the roadmap risks.
 
-## 13. Open questions to resolve with the backend
+## 13. Ataraxia admin operations (T4 additions)
+
+The Ataraxia BFF surface stays `/api/admin/ataraxia/*` and calls only Gateway
+`/internal/admin/ataraxia/*`. Browser payloads stay camelCase; Gateway admin payloads stay
+snake_case.
+
+- **Trusted operator roles.** The BFF resolves the verified actor and Ataraxia roles
+  (`readonly`, `publisher`, `support`, `audit`) and sends `X-Admin-Actor` and
+  `X-Admin-Roles` (comma-separated) to Gateway. Browser-supplied actor/role headers are
+  discarded. Roles come from `ATARAXIA_OPERATOR_ROLES` (JSON map of email to role array) when
+  configured; otherwise local development gets all roles, and production uses verified
+  Access token `roles`/`groups` claims or falls back to `readonly`.
+  - `readonly` / all roles: health, catalog reads, releases, offers, revisions, sources,
+    build status.
+  - `publisher`: asset, preview, release, offer, publish, rollback, and build mutations.
+  - `support`: customer directory, library, grants, session list, and session revoke.
+  - `audit`: `/audit` and `/analytics`.
+  - Insufficient role returns `403 FORBIDDEN` before Gateway is contacted.
+- **Asset previews.** Asset schemas include `preview_model_path` ↔ `previewModelPath`.
+  Preview upload accepts `model/gltf-binary` after validating the GLB header (magic, version
+  2, declared length, JSON chunk). Images are capped at 4,000,000 bytes, preview GLB/MP4 at
+  6,000,000 bytes, and multipart release archives at 128 MiB (`413 PAYLOAD_TOO_LARGE`).
+- **Sources.** `GET /sources` → paginated `items` with `source_id`, `format`, `bytes`,
+  `sha256`, `rights_source`, `rights_cleared`, `xml_status`, `unresolved_mappings`,
+  `encryption_status`, `updated_at`. No bucket keys, URLs, or object locations.
+- **Builds.** `POST /assets/{assetId}/builds` with `{ source_id, content_version,
+  idempotency_key? }` → `202 { build_id }`. `GET /builds/{id}` → `build_id`, `asset_id`,
+  `source_id`, `content_version`, `status` (`pending`|`validated`|`failed`), optional
+  `sha256`, `archive_bytes`, `expanded_bytes`, `xml_status`, `unresolved_mappings`,
+  `rights_cleared`, `encryption_status`, `failure_code`, `failure_message`, `created_at`,
+  `updated_at`.
+- **Sessions.** `GET /customers/{accountId}/sessions` → paginated masked `ref`, `created_at`,
+  `expires_at`, `revoked_at`, `state` (`active`|`expired`|`revoked`); handles and digests are
+  never returned. `POST /sessions/{ref}/revoke` with `{ reason }` → `204`, repeat-safe,
+  requires `support`.
+- **Analytics.** `GET /analytics?from=YYYY-MM-DD&to=YYYY-MM-DD&interval=day` with optional
+  bounded `release`, `renderer`, `outcome` filters; dates are validated and the inclusive
+  range is capped at 31 days. Response: `from`, `to`, `interval`, `buckets[]`
+  (`bucket_start`, optional release/renderer/outcome, request/error/latency/byte/download/
+  install/mount metrics), `totals`, and `meta` (`consent_coverage`, `ingestion_lag_seconds`,
+  `missing_samples`, `delayed`). Empty, delayed, unavailable, and missing-sample states are
+  rendered distinctly in the console.
+
+## 14. Open questions to resolve with the backend
 
 1. Exact admin JSON field names/casing.
 2. Single-capability GET availability.

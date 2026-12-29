@@ -1,3 +1,5 @@
+import { appClientKeyRotationConflictSchema } from "../../../shared/admin-api/app-clients.js";
+
 import { config } from "../config.js";
 import { HttpError } from "../lib/errors.js";
 import type { Actor } from "../types.js";
@@ -9,7 +11,7 @@ export type AdminRequestInit = {
 };
 
 type AdminUploadInit = {
-  body: FormData | ReadableStream<Uint8Array>;
+  body: FormData | ReadableStream<Uint8Array> | Uint8Array;
   contentType?: string;
   contentLength?: string;
   requestId: string;
@@ -34,17 +36,18 @@ export async function adminFetch(
 export async function adminUpload(path: string, actor: Actor, init: AdminUploadInit) {
   const headers = new Headers();
   // For FormData, fetch generates a boundary. Forward the original boundary
-  // and length only when passing the incoming stream through unchanged.
-  if (init.body instanceof ReadableStream) {
+  // and length only when passing bytes or the incoming stream unchanged.
+  if (!(init.body instanceof FormData)) {
     if (init.contentType) headers.set("Content-Type", init.contentType);
     if (init.contentLength) headers.set("Content-Length", init.contentLength);
   }
+  const streaming = init.body instanceof ReadableStream;
 
   return requestAdmin(path, actor, init.requestId, {
     method: "POST",
     headers,
-    body: init.body,
-    duplex: "half",
+    body: init.body as RequestInit["body"],
+    ...(streaming ? { duplex: "half" as const } : {}),
     signal: AbortSignal.timeout(120_000),
   });
 }
@@ -66,6 +69,7 @@ async function requestAdmin(
   init.headers.set("Accept", "application/json");
   init.headers.set("Authorization", "Bearer " + config.adminApiSecret);
   init.headers.set("X-Admin-Actor", actor.email);
+  init.headers.set("X-Admin-Roles", actor.roles.join(","));
   init.headers.set("User-Agent", "memechat-backoffice-bff/" + config.version);
   if (requestId) init.headers.set("X-Request-Id", requestId);
 
@@ -107,6 +111,10 @@ async function requestAdmin(
       typeof record.message === "string"
         ? record.message
         : fallbackMessage || "The gateway admin API returned an error.";
+    if (response.status === 409 && code === "KEY_ROTATION_CONFLICT") {
+      const conflict = appClientKeyRotationConflictSchema.safeParse(record.details);
+      if (conflict.success) throw new HttpError(response.status, code, message, conflict.data);
+    }
     throw new HttpError(response.status, code, message);
   }
 

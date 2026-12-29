@@ -5,6 +5,7 @@ import type { MiddlewareHandler } from "hono";
 import { config } from "../config.js";
 import { HttpError } from "../lib/errors.js";
 import type { Actor, AppEnv } from "../types.js";
+import { resolveActorRoles } from "./roles.js";
 
 let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
 let jwksTeam = "";
@@ -21,7 +22,14 @@ function getJwks() {
 
 export async function resolveActor(request: Request): Promise<Actor> {
   if (!config.isProduction) {
-    return { email: config.devActorEmail };
+    return {
+      email: config.devActorEmail,
+      roles: resolveActorRoles({
+        email: config.devActorEmail,
+        isProduction: false,
+        operatorRoles: config.ataraxiaOperatorRoles,
+      }),
+    };
   }
 
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
@@ -39,7 +47,16 @@ export async function resolveActor(request: Request): Promise<Actor> {
       throw new HttpError(401, "UNAUTHENTICATED", "Access identity has no email.");
     }
 
-    return { email: payload.email };
+    const email = payload.email;
+    return {
+      email,
+      roles: resolveActorRoles({
+        email,
+        claims: payload as Record<string, unknown>,
+        isProduction: true,
+        operatorRoles: config.ataraxiaOperatorRoles,
+      }),
+    };
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(401, "UNAUTHENTICATED", "Cloudflare Access verification failed.");

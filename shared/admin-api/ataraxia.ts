@@ -82,6 +82,7 @@ const assetFields = z.object({
   tier: ataraxiaAssetTierSchema,
   availability: ataraxiaAssetAvailabilitySchema,
   previewVideoPath: previewPathSchema,
+  previewModelPath: previewPathSchema,
   placementTypes: z.array(z.string()),
 });
 
@@ -221,12 +222,163 @@ export const ataraxiaAuditEntrySchema = z.object({
   createdAt: isoDateTimeSchema,
 });
 
+const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+export const ataraxiaXmlStatusSchema = z.enum(["present", "missing", "invalid"]);
+export const ataraxiaEncryptionStatusSchema = z.enum(["encrypted", "plaintext", "unknown"]);
+
+export const ataraxiaSourceSchema = z.object({
+  sourceId: ataraxiaResourceIdSchema,
+  format: ataraxiaFormatSchema,
+  bytes: countSchema,
+  sha256: sha256Schema,
+  rightsSource: z.string(),
+  rightsCleared: z.boolean(),
+  xmlStatus: ataraxiaXmlStatusSchema,
+  unresolvedMappings: z.array(z.string().max(128)).max(100),
+  encryptionStatus: ataraxiaEncryptionStatusSchema,
+  updatedAt: isoDateTimeSchema,
+});
+
+export const ataraxiaCreateBuildInputSchema = z.object({
+  sourceId: ataraxiaResourceIdSchema,
+  contentVersion: positiveIntegerSchema,
+  idempotencyKey: z.string().trim().min(1).max(128).optional(),
+});
+
+export const ataraxiaBuildIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
+export const ataraxiaBuildStatusSchema = z.enum(["pending", "validated", "failed"]);
+
+export const ataraxiaBuildAcceptedSchema = z.object({
+  buildId: ataraxiaBuildIdSchema,
+});
+
+export const ataraxiaBuildSchema = z.object({
+  buildId: ataraxiaBuildIdSchema,
+  assetId: ataraxiaResourceIdSchema,
+  sourceId: ataraxiaResourceIdSchema,
+  contentVersion: positiveIntegerSchema,
+  status: ataraxiaBuildStatusSchema,
+  sha256: sha256Schema.nullish(),
+  archiveBytes: positiveIntegerSchema.nullish(),
+  expandedBytes: positiveIntegerSchema.nullish(),
+  xmlStatus: ataraxiaXmlStatusSchema.nullish(),
+  unresolvedMappings: z.array(z.string().max(128)).max(100),
+  rightsCleared: z.boolean().nullish(),
+  encryptionStatus: ataraxiaEncryptionStatusSchema.nullish(),
+  failureCode: z.string().nullish(),
+  failureMessage: z.string().max(500).nullish(),
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema,
+});
+
+export const ataraxiaSessionRefSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:*~-]{0,127}$/);
+export const ataraxiaSessionStateSchema = z.enum(["active", "expired", "revoked"]);
+export const ataraxiaSessionSchema = z.object({
+  ref: ataraxiaSessionRefSchema,
+  createdAt: isoDateTimeSchema,
+  expiresAt: isoDateTimeSchema,
+  revokedAt: dateSchema,
+  state: ataraxiaSessionStateSchema,
+});
+export const ataraxiaSessionRevokeInputSchema = z.object({
+  reason: reasonSchema,
+});
+
+const analyticsDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date.")
+  .refine((value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    return (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
+    );
+  }, "Enter a valid calendar date.");
+
+function analyticsFilterSchema(label: string) {
+  return z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, `Use a bounded ${label} value.`);
+}
+
+export const ataraxiaAnalyticsQuerySchema = z
+  .object({
+    from: analyticsDateSchema,
+    to: analyticsDateSchema,
+    interval: z.literal("day").default("day"),
+    release: analyticsFilterSchema("release").optional(),
+    renderer: analyticsFilterSchema("renderer").optional(),
+    outcome: analyticsFilterSchema("outcome").optional(),
+  })
+  .superRefine((value, ctx) => {
+    const from = Date.parse(value.from + "T00:00:00Z");
+    const to = Date.parse(value.to + "T00:00:00Z");
+    if (to < from) {
+      ctx.addIssue({ code: "custom", path: ["to"], message: "The end date must not precede the start date." });
+      return;
+    }
+    if ((to - from) / 86_400_000 > 30) {
+      ctx.addIssue({ code: "custom", path: ["to"], message: "Analytics queries are capped at 31 days." });
+    }
+  });
+
+const rateSchema = z.number().min(0).max(1);
+const analyticsMetricsShape = {
+  requestsTotal: countSchema,
+  requestsFailed: countSchema,
+  requestErrorRate: rateSchema,
+  latencyP50Ms: z.number().nonnegative().nullish(),
+  latencyP95Ms: z.number().nonnegative().nullish(),
+  bytesDelivered: countSchema,
+  bytesReadUpstream: countSchema,
+  downloads200: countSchema,
+  downloads206: countSchema,
+  downloads416: countSchema,
+  installAttempts: countSchema,
+  installSuccesses: countSchema,
+  mountAttempts: countSchema,
+  mountSuccesses: countSchema,
+  installSuccessRate: rateSchema.nullish(),
+  mountSuccessRate: rateSchema.nullish(),
+};
+
+export const ataraxiaAnalyticsTotalsSchema = z.object(analyticsMetricsShape);
+export const ataraxiaAnalyticsBucketSchema = z.object({
+  bucketStart: isoDateTimeSchema,
+  release: z.string().nullish(),
+  renderer: z.string().nullish(),
+  outcome: z.string().nullish(),
+  ...analyticsMetricsShape,
+});
+export const ataraxiaAnalyticsMetaSchema = z.object({
+  consentCoverage: rateSchema.nullish(),
+  ingestionLagSeconds: countSchema.nullish(),
+  missingSamples: z.boolean(),
+  delayed: z.boolean(),
+});
+export const ataraxiaAnalyticsSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  interval: z.literal("day"),
+  buckets: z.array(ataraxiaAnalyticsBucketSchema),
+  totals: ataraxiaAnalyticsTotalsSchema,
+  meta: ataraxiaAnalyticsMetaSchema,
+});
+
 export const ataraxiaAssetPageSchema = paginatedSchema(ataraxiaAssetSchema);
 export const ataraxiaReleasePageSchema = paginatedSchema(ataraxiaReleaseSchema);
 export const ataraxiaOfferPageSchema = paginatedSchema(ataraxiaOfferSchema);
 export const ataraxiaRevisionPageSchema = paginatedSchema(ataraxiaRevisionSchema);
 export const ataraxiaCustomerPageSchema = paginatedSchema(ataraxiaCustomerSummarySchema);
 export const ataraxiaAuditPageSchema = paginatedSchema(ataraxiaAuditEntrySchema);
+export const ataraxiaSourcePageSchema = paginatedSchema(ataraxiaSourceSchema);
+export const ataraxiaSessionPageSchema = paginatedSchema(ataraxiaSessionSchema);
 
 export type AtaraxiaHealth = z.infer<typeof ataraxiaHealthSchema>;
 export type AtaraxiaTranslation = z.infer<typeof ataraxiaTranslationSchema>;
@@ -250,3 +402,18 @@ export type AtaraxiaCustomerSummary = z.infer<typeof ataraxiaCustomerSummarySche
 export type AtaraxiaCustomerLibrary = z.infer<typeof ataraxiaCustomerLibrarySchema>;
 export type AtaraxiaCustomerGrantInput = z.infer<typeof ataraxiaCustomerGrantInputSchema>;
 export type AtaraxiaAuditEntry = z.infer<typeof ataraxiaAuditEntrySchema>;
+export type AtaraxiaSource = z.infer<typeof ataraxiaSourceSchema>;
+export type AtaraxiaCreateBuildInput = z.infer<typeof ataraxiaCreateBuildInputSchema>;
+export type AtaraxiaBuildAccepted = z.infer<typeof ataraxiaBuildAcceptedSchema>;
+export type AtaraxiaBuildStatus = z.infer<typeof ataraxiaBuildStatusSchema>;
+export type AtaraxiaBuild = z.infer<typeof ataraxiaBuildSchema>;
+export type AtaraxiaXmlStatus = z.infer<typeof ataraxiaXmlStatusSchema>;
+export type AtaraxiaEncryptionStatus = z.infer<typeof ataraxiaEncryptionStatusSchema>;
+export type AtaraxiaSession = z.infer<typeof ataraxiaSessionSchema>;
+export type AtaraxiaSessionState = z.infer<typeof ataraxiaSessionStateSchema>;
+export type AtaraxiaSessionRevokeInput = z.infer<typeof ataraxiaSessionRevokeInputSchema>;
+export type AtaraxiaAnalyticsQuery = z.infer<typeof ataraxiaAnalyticsQuerySchema>;
+export type AtaraxiaAnalytics = z.infer<typeof ataraxiaAnalyticsSchema>;
+export type AtaraxiaAnalyticsBucket = z.infer<typeof ataraxiaAnalyticsBucketSchema>;
+export type AtaraxiaAnalyticsTotals = z.infer<typeof ataraxiaAnalyticsTotalsSchema>;
+export type AtaraxiaAnalyticsMeta = z.infer<typeof ataraxiaAnalyticsMetaSchema>;

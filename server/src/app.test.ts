@@ -135,6 +135,39 @@ const appClientRoute = {
   enabled: true,
 };
 
+const searchModel = {
+  ...providerCatalogModel,
+  providerId: "tavily",
+  modelId: "tavily-search",
+  displayName: "Tavily Search",
+  ability: "search",
+  costUnit: "request",
+  costCredits: 0,
+};
+
+const searchRoute = {
+  ability: "search",
+  abilityName: "Web search",
+  providerId: "tavily",
+  providerName: "Tavily",
+  modelId: "tavily-search",
+  modelName: "Tavily Search",
+  enabled: true,
+};
+
+const searchProvider = {
+  ...providerDetail,
+  id: "tavily",
+  displayName: "Tavily",
+  kind: "search",
+  baseUrl: "https://api.tavily.test",
+  hasApiKey: false,
+  apiKeyHint: null,
+  apiKeyUpdatedAt: null,
+  config: { credential: "optional", transport: "mcp", accessMode: "keyless" },
+  models: [searchModel],
+};
+
 const auditEntry = {
   id: 1,
   capabilityId: "chat.standard",
@@ -277,6 +310,9 @@ function json(body: unknown, status = 200) {
   });
 }
 
+const testRotationId = "33333333-3333-4333-8333-333333333333";
+const testPreparedKey = "d".repeat(40);
+
 const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
@@ -294,7 +330,28 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({ configured: true, projectId: "proj_test", baseUrl: "http://rc.test" });
   }
   if (url.pathname === "/internal/admin/providers") {
-    return method === "POST" ? json(providerDetail, 201) : json({ items: [provider] });
+    return method === "POST" ? json(providerDetail, 201) : json({
+      items: [
+        provider,
+        {
+          ...provider,
+          id: "tavily",
+          displayName: "Tavily",
+          kind: "search",
+          role: "Web search",
+          capabilities: ["search"],
+          models: [{ id: searchModel.modelId, capability: "search", displayName: searchModel.displayName }],
+          model: searchModel.modelId,
+          hasApiKey: false,
+          apiKeyHint: null,
+          apiKeyUpdatedAt: null,
+          lastCheck: null,
+        },
+      ],
+    });
+  }
+  if (url.pathname === "/internal/admin/providers/tavily") {
+    return json(searchProvider);
   }
   if (url.pathname === "/internal/admin/providers/opencode") {
     if (method === "DELETE") return json({ deleted: true });
@@ -345,7 +402,12 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     );
   }
   if (url.pathname === "/internal/admin/abilities") {
-    return json({ items: [ability] });
+    return json({
+      items: [
+        ability,
+        { id: "search", kind: "search", displayName: "Web search", sortOrder: 60, enabled: true, models: [searchModel] },
+      ],
+    });
   }
   if (url.pathname === "/internal/admin/capabilities") {
     return json({ items: [capability] });
@@ -375,7 +437,9 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json(appClient);
   }
   if (url.pathname === "/internal/admin/app-clients/" + appClient.id + "/routes") {
-    return json({ ...appClient, routes: [appClientRoute] });
+    const routes = body ? JSON.parse(body).routes : [];
+    const selectedSearch = routes.some((route: { ability: string }) => route.ability === "search");
+    return json({ ...appClient, routes: selectedSearch ? [appClientRoute, searchRoute] : [appClientRoute] });
   }
   if (url.pathname === "/internal/admin/app-clients/" + appClient.id + "/audit") {
     return json({ items: [appClientAuditEntry], nextCursor: "older" });
@@ -387,8 +451,25 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     // The gateway mux answers unknown admin routes with plain text.
     return new Response("404 page not found\n", { status: 404 });
   }
-  if (url.pathname === "/internal/admin/app-clients/" + appClient.id + "/key/rotate") {
-    return json({ ...appClient, clientKey: "0123456789abcdef0123456789abcdef01234567" });
+  const keyPath = "/internal/admin/app-clients/" + appClient.id + "/key/";
+  if (url.pathname === keyPath + "rotate") {
+    return json({ code: "KEY_PREPARATION_REQUIRED", message: "Prepare and activate separately." }, 409);
+  }
+  if (url.pathname === keyPath + "prepare") {
+    if (JSON.parse(body ?? "{}").rotationId !== testRotationId) {
+      return json({
+        code: "KEY_ROTATION_CONFLICT",
+        message: "A prepared key already exists.",
+        details: { rotationId: testRotationId, state: "pending", clientKey: testPreparedKey },
+      }, 409);
+    }
+    return json({ rotationId: testRotationId, clientKey: testPreparedKey }, 201);
+  }
+  if (url.pathname === keyPath + "activate") {
+    return json({ rotationId: testRotationId, keyRotatedAt: appClient.updatedAt });
+  }
+  if (url.pathname === keyPath + "cancel") {
+    return json({ rotationId: testRotationId, cancelled: true });
   }
   if (url.pathname === "/internal/admin/models") {
     return json({ items: [model] });
@@ -545,7 +626,7 @@ describe("live-only BFF admin API", () => {
         lastCheck: { status: string; checkedBy: string | null } | null;
       }>;
     }>(await app.request("/api/admin/providers"));
-    expect(list.items).toHaveLength(1);
+    expect(list.items).toHaveLength(2);
     expect(list.items[0]?.id).toBe("opencode");
     expect(list.items[0]?.status).toBe("healthy");
     expect(list.items[0]?.lastCheck?.status).toBe("healthy");
@@ -759,6 +840,53 @@ describe("live-only BFF admin API", () => {
     expect(body.routes[0]?.ability).toBe("llm");
   });
 
+  it("reads Web search and forwards all six enabled client routes", async () => {
+    const abilities = await app.request("/api/admin/abilities");
+    expect(abilities.status).toBe(200);
+    expect(await abilities.json()).toMatchObject({
+      items: [ability, { id: "search", models: [searchModel] }],
+    });
+
+    const providers = await app.request("/api/admin/providers");
+    expect(providers.status).toBe(200);
+    const providerList = await jsonBody<{ items: Array<{ id: string }> }>(providers);
+    expect(providerList.items.find((item) => item.id === "tavily")).toMatchObject({
+      kind: "search", configured: true, hasApiKey: false, credentialState: "ready",
+    });
+
+    const tavily = await app.request("/api/admin/providers/tavily");
+    expect(tavily.status).toBe(200);
+    expect(await tavily.json()).toMatchObject({ ...searchProvider, credentialState: "ready" });
+
+    const routes = ["llm", "tts", "stt", "embeddings", "vector"].map((ability) => ({
+      ability,
+      providerId: "fixture-provider",
+      modelId: "fixture-" + ability,
+      enabled: true,
+    }));
+    routes.push({ ability: searchRoute.ability, providerId: searchRoute.providerId, modelId: searchRoute.modelId, enabled: true });
+    const saved = await app.request("/api/admin/app-clients/" + appClient.id + "/routes", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ routes }),
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ routes: [appClientRoute, searchRoute] });
+    expect(JSON.parse(calls.at(-1)?.body ?? "{}").routes).toHaveLength(6);
+    expect(JSON.parse(calls.at(-1)?.body ?? "{}").routes[5]).toEqual({
+      ability: "search", provider_id: "tavily", model_id: "tavily-search", enabled: true,
+    });
+
+    calls.length = 0;
+    const invalid = await app.request("/api/admin/app-clients/" + appClient.id + "/routes", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ routes: [ ...routes.slice(0, 5), { ...routes[5], ability: "unknown" } ] }),
+    });
+    expect(invalid.status).toBe(422);
+    expect(calls).toHaveLength(0);
+  });
+
   it("parses both Firebase UID policy values", () => {
     const required = appClientSchema.parse({ ...appClient, requireFirebaseUid: true });
     expect(required.requireFirebaseUid).toBe(true);
@@ -811,15 +939,59 @@ describe("live-only BFF admin API", () => {
     expect(calls.at(-1)?.body).toContain('"require_firebase_uid":true');
     expect(calls.at(-1)?.headers.get("X-Admin-Actor")).toBe("operator@test.local");
 
-    const rotated = await jsonBody<{ clientKey?: string }>(
-      await app.request("/api/admin/app-clients/" + appClient.id + "/key/rotate", { method: "POST" }),
-    );
-    expect(rotated.clientKey).toHaveLength(40);
-
     const removed = await jsonBody<{ deleted: boolean }>(
       await app.request("/api/admin/app-clients/" + appClient.id, { method: "DELETE" }),
     );
     expect(removed.deleted).toBe(true);
+  });
+
+  it("forwards the staged key contract and marks all rotation responses no-store", async () => {
+    const base = "/api/admin/app-clients/" + appClient.id + "/key/";
+    function post(action: string, body: Record<string, string>) {
+      return app.request(base + action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    }
+
+    const rotation = { rotationId: testRotationId };
+    const prepared = await post("prepare", rotation);
+    expect(prepared.status).toBe(201);
+    expect(prepared.headers.get("cache-control")).toBe("no-store");
+    expect(await prepared.json()).toEqual({ ...rotation, clientKey: testPreparedKey });
+    expect(calls.at(-1)?.body).toBe(JSON.stringify(rotation));
+    expect(calls.at(-1)?.headers.get("X-Admin-Actor")).toBe("operator@test.local");
+    expect(calls.at(-1)?.headers.get("Authorization")).toBe("Bearer test-secret");
+
+    const activated = await post("activate", { ...rotation, clientKey: testPreparedKey });
+    expect(activated.status).toBe(200);
+    expect(activated.headers.get("cache-control")).toBe("no-store");
+    expect(await activated.json()).toEqual({ ...rotation, keyRotatedAt: appClient.updatedAt });
+    expect(calls.at(-1)?.body).toBe(JSON.stringify({ ...rotation, clientKey: testPreparedKey }));
+
+    const cancelled = await post("cancel", rotation);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.headers.get("cache-control")).toBe("no-store");
+    expect(await cancelled.json()).toEqual({ ...rotation, cancelled: true });
+    expect(calls.at(-1)?.body).toBe(JSON.stringify(rotation));
+
+    const conflict = await post("prepare", { rotationId: "44444444-4444-4444-8444-444444444444" });
+    expect(conflict.status).toBe(409);
+    expect(conflict.headers.get("cache-control")).toBe("no-store");
+    const conflictBody = await conflict.json();
+    expect(conflictBody).toMatchObject({ code: "KEY_ROTATION_CONFLICT" });
+    expect(conflictBody.details).toEqual({ ...rotation, state: "pending" });
+
+    const legacy = await post("rotate", {});
+    expect(legacy.status).toBe(409);
+    expect(await legacy.json()).toMatchObject({ code: "KEY_PREPARATION_REQUIRED" });
+
+    calls.length = 0;
+    const invalid = await post("activate", { ...rotation, clientKey: "not-a-key" });
+    expect(invalid.status).toBe(422);
+    expect(invalid.headers.get("cache-control")).toBe("no-store");
+    expect(calls).toHaveLength(0);
   });
 
   it("proxies app client admin audit and user activity", async () => {

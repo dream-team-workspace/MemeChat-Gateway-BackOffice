@@ -44,6 +44,7 @@ export function AtaraxiaAssetDialog({
       availability: fieldText(fields, "availability"),
       previewThumbnailPath: fieldText(fields, "thumbnail") || "",
       previewVideoPath: fieldText(fields, "video") || "",
+      previewModelPath: fieldText(fields, "modelPreview") || null,
       placementTypes: splitValues(fieldText(fields, "placements")),
     };
     const handlers = { onSuccess: onClose, onError: (error: Error) => setError(ataraxiaErrorMessage(error)) };
@@ -100,6 +101,9 @@ export function AtaraxiaAssetDialog({
       </FormField>
       <FormField htmlFor="ataraxia-asset-video" label="Video preview path">
         <Input id="ataraxia-asset-video" name="video" defaultValue={asset?.previewVideoPath ?? ""} />
+      </FormField>
+      <FormField htmlFor="ataraxia-asset-model-preview" label="Optimized GLB preview path" hint="Public storefront preview only; never the paid model.">
+        <Input id="ataraxia-asset-model-preview" name="modelPreview" defaultValue={asset?.previewModelPath ?? ""} />
       </FormField>
       <FormField htmlFor="ataraxia-asset-placements" label="Placement types" hint="Separate values with commas.">
         <Input

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { parseOperatorRoles } from "./auth/roles.js";
+
 const rawSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_ENV: z.enum(["development", "staging", "production"]).optional(),
@@ -12,6 +14,7 @@ const rawSchema = z.object({
   CF_ACCESS_AUD: z.string().optional(),
   DEV_ACTOR_EMAIL: z.string().email().optional(),
   VITE_DEV_AUTH_EMAIL: z.string().email().optional(),
+  ATARAXIA_OPERATOR_ROLES: z.string().optional(),
   STATIC_DIR: z.string().default("dist"),
   APP_VERSION: z.string().default("0.1.0"),
   APP_COMMIT: z.string().optional(),
@@ -48,6 +51,7 @@ export const config = {
   cfAccessAud: raw.CF_ACCESS_AUD ?? "",
   devActorEmail:
     raw.DEV_ACTOR_EMAIL ?? raw.VITE_DEV_AUTH_EMAIL ?? "operator@dream-team.works",
+  ataraxiaOperatorRoles: parseOperatorRoles(raw.ATARAXIA_OPERATOR_ROLES),
   staticDir: raw.STATIC_DIR,
   version: raw.APP_VERSION,
   commit: raw.APP_COMMIT,

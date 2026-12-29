@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import type { AtaraxiaCustomerLibrary } from "@shared/admin-api";
+import {
+  ataraxiaSessionRevokeInputSchema,
+  type AtaraxiaCustomerLibrary,
+  type AtaraxiaSession,
+} from "@shared/admin-api";
 
 import { EmptyState } from "@/components/common/async-state";
 import { FormField } from "@/components/common/form-field";
@@ -11,15 +15,21 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { AtaraxiaFormDialog } from "../components/ataraxia-form-dialog";
 import { AtaraxiaGrantDialog } from "../components/ataraxia-grant-dialog";
 import { AtaraxiaActionError, AtaraxiaPagination, AtaraxiaQueryState } from "../components/ataraxia-query-state";
 import { useAtaraxiaCursor } from "../hooks/use-ataraxia-cursor";
-import { ataraxiaErrorMessage, fieldText, readableValue } from "../lib/ataraxia-format";
-import { useRefreshAtaraxiaLibrary } from "../mutations/ataraxia.mutations";
-import { ataraxiaCustomersQueryOptions, ataraxiaLibraryQueryOptions } from "../queries/ataraxia.queries";
+import { ataraxiaErrorMessage, fieldText, readableValue, validationMessage } from "../lib/ataraxia-format";
+import { useRefreshAtaraxiaLibrary, useRevokeAtaraxiaSession } from "../mutations/ataraxia.mutations";
+import {
+  ataraxiaCustomersQueryOptions,
+  ataraxiaLibraryQueryOptions,
+  ataraxiaSessionsQueryOptions,
+} from "../queries/ataraxia.queries";
 
 function LibraryAccess({ assetAccess, subscriptions }: Pick<AtaraxiaCustomerLibrary, "assetAccess" | "subscriptions">) {
   return (
@@ -78,6 +88,110 @@ function LibraryAccess({ assetAccess, subscriptions }: Pick<AtaraxiaCustomerLibr
         ) : <EmptyState title="No subscriptions recorded" />}
       </Card>
     </>
+  );
+}
+
+function RevokeSessionDialog({ session, accountId, onClose, onRevoked }: {
+  session: AtaraxiaSession;
+  accountId: string;
+  onClose: () => void;
+  onRevoked: () => void;
+}) {
+  const revoke = useRevokeAtaraxiaSession(accountId);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleSubmit(fields: FormData) {
+    setError(null);
+    const input = ataraxiaSessionRevokeInputSchema.safeParse({ reason: fieldText(fields, "reason") });
+    if (!input.success) return setError(validationMessage(input.error));
+    revoke.mutate({ ref: session.ref, input: input.data }, {
+      onSuccess: onRevoked,
+      onError: (error) => setError(ataraxiaErrorMessage(error)),
+    });
+  }
+
+  return (
+    <AtaraxiaFormDialog
+      title="Revoke asset session"
+      description={`Revoke masked session ${session.ref}. Active downloads fail closed on their next request.`}
+      submitLabel="Revoke session"
+      destructive
+      pending={revoke.isPending}
+      error={error}
+      onClose={onClose}
+      onSubmit={handleSubmit}
+    >
+      <FormField htmlFor="ataraxia-revoke-reason" label="Operator reason">
+        <Textarea id="ataraxia-revoke-reason" name="reason" required />
+      </FormField>
+    </AtaraxiaFormDialog>
+  );
+}
+
+function CustomerSessions({ accountId, onRevoked }: {
+  accountId: string;
+  onRevoked: () => void;
+}) {
+  const sessions = useQuery(ataraxiaSessionsQueryOptions(accountId));
+  const [revoking, setRevoking] = useState<AtaraxiaSession | null>(null);
+  const rows = sessions.data?.items ?? [];
+
+  return (
+    <AtaraxiaQueryState query={sessions}>
+      <Card>
+        <CardHeader><CardTitle>Asset sessions</CardTitle></CardHeader>
+        {rows.length ? (
+          <Table aria-label="Customer asset sessions">
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" className="pl-5">Masked reference</TableHead>
+                <TableHead scope="col">Created</TableHead>
+                <TableHead scope="col">Expires</TableHead>
+                <TableHead scope="col">Revoked</TableHead>
+                <TableHead scope="col">State</TableHead>
+                <TableHead scope="col" className="pr-5 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((session) => (
+                <TableRow key={session.ref}>
+                  <TableCell className="pl-5 font-mono text-xs">{session.ref}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs tabular-nums">{formatDateTime(session.createdAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs tabular-nums">{formatDateTime(session.expiresAt)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs tabular-nums">
+                    {session.revokedAt ? formatDateTime(session.revokedAt) : "—"}
+                  </TableCell>
+                  <TableCell><Badge variant="outline" className="capitalize">{readableValue(session.state)}</Badge></TableCell>
+                  <TableCell className="pr-5 text-right">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={session.state === "revoked"}
+                      onClick={() => setRevoking(session)}
+                      aria-label={"Revoke session " + session.ref}
+                    >
+                      Revoke
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <EmptyState title="No asset sessions recorded" />}
+      </Card>
+      {revoking ? (
+        <RevokeSessionDialog
+          session={revoking}
+          accountId={accountId}
+          onClose={() => setRevoking(null)}
+          onRevoked={() => {
+            setRevoking(null);
+            onRevoked();
+          }}
+        />
+      ) : null}
+    </AtaraxiaQueryState>
   );
 }
 
@@ -149,6 +263,7 @@ function CustomerLibrary({ accountId }: { accountId: string }) {
             </CardContent>
           </Card>
           <LibraryAccess assetAccess={data.assetAccess} subscriptions={data.subscriptions} />
+          <CustomerSessions accountId={accountId} onRevoked={() => setNotice("Asset session revoked.")} />
           {grantOpen ? (
             <AtaraxiaGrantDialog
               accountId={accountId}

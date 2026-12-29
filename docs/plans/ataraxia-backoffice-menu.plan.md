@@ -3,7 +3,7 @@ plan: ataraxia-backoffice-menu
 prompt: ./ataraxia-backoffice-menu.prompt.txt
 status: implemented
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-29
 branch: feat/assets-pricing
 owner: DaniZakaria63
 ---
@@ -104,6 +104,8 @@ Open questions (blocking vs non-blocking):
 | 2026-12-09 | Plan created alongside master Ataraxia implementation plan | in-progress |
 | 2026-12-09 | Shared schemas, BFF routes + `adminUpload`, all 6 Ataraxia pages, navigation wiring, and 26 Vitest contract tests completed | in-progress |
 | 2026-12-09 | Verified all quality gates (`lint`, `typecheck`, 55/55 tests, `build`, `plans:check`) and live BFF <-> Go `MemeChat-Gateway` E2E | done |
+| 2026-12-28 | T4 follow-up from `ataraxia-avatar-delivery` sec 6: trusted operator roles (`X-Admin-Roles`, `ATARAXIA_OPERATOR_ROLES`), session list/revoke, analytics query/UI, sanitized sources and async builds routes/UI, `previewModelPath`, validated GLB previews and size limits; expanded BFF contract tests and `docs/06-api-integration.md` | in-progress |
+| 2026-12-29 | Resolved [PR #21](https://github.com/dream-team-workspace/MemeChat-Gateway-BackOffice/pull/21) against `feat/ataraxia-avatar-delivery` at `71b268a`. All 20 original Ataraxia routes remain alongside the delivery extensions. Lint, typechecking, all 73 tests and the production build passed locally. | done |
 
 ## 13. References
 

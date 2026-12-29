@@ -24,22 +24,23 @@ switches, user ledger/usage, credit grants, and system operations.
 - **Cloudflare Access login** — identity is read from `/cdn-cgi/access/get-identity`;
   sign-out uses `/cdn-cgi/access/logout`. Local dev uses `VITE_DEV_AUTH_EMAIL`.
 - **Domain-oriented UI** — overview, providers (create/edit, write-only keys, model catalog,
-  health), abilities (five-ability catalog and legacy cost/limits profiles), app clients
+  health), abilities (gateway ability catalog and legacy cost/limits profiles), app clients
   (ability → provider → model routes), models (legacy app picker), users (lookup, ledger,
   usage, activity, grant), operations (health, RevenueCat, cache invalidation), and settings.
 - **Providers** — create and edit a provider, set/replace/remove its API key without a redeploy,
   and manage the models it advertises. Keys are password fields only; the gateway returns a
   masked hint. The browser never receives the plaintext key.
-- **Abilities** — language model, text to speech, speech to text, embeddings, and vector
-  storage. Each ability page lists available providers/models and links to the legacy
+- **Abilities** — language model, text to speech, speech to text, embeddings, vector
+  storage, and Web search when exposed by the gateway. Each ability page lists available providers/models and links to the legacy
   capability cost/limits profiles. The old global provider-chain editor is removed from the
   primary path.
 - **App clients** — create Android/iOS/web/backend clients and choose one provider and model
   per ability in the Access tab. The editor filters providers by ability and models by
   provider + ability, warns (without blocking) when the provider key is missing, and saves the
-  complete route set atomically. Each client gets a one-time 40-character identity key (store
-  only its SHA-1 digest); the app sends it as `X-App-Client-Key`, and rotation immediately
-  invalidates the old key. Clients can require the app-asserted `X-Firebase-Uid` header;
+  complete route set atomically. Manage app-client key prepares a one-time 40-character key
+  for copying. Activation replaces the current key and refreshes its fingerprint. Publish the
+  issued key as `online_gateway_api_key` for Android clients that use Firebase Remote Config.
+  The app sends it as `X-App-Client-Key`. Clients can require the app-asserted `X-Firebase-Uid` header;
   optional clients may omit it.
 - **BFF** — Hono on Node, Cloudflare Access JWT validation in production, live gateway proxy
   with admin-secret injection and canonical mapping, request IDs, error envelope, origin
@@ -73,7 +74,7 @@ switches, user ledger/usage, credit grants, and system operations.
 |---|---|
 | `/login` | Cloudflare Access fallback |
 | `/` | Overview |
-| `/abilities` | Five-ability catalog |
+| `/abilities` | Gateway ability catalog |
 | `/abilities/:abilityId` | Ability providers/models + legacy cost profiles |
 | `/capabilities` | Redirects to `/abilities` |
 | `/capabilities/:capabilityId` | Legacy capability cost/limits profile |
