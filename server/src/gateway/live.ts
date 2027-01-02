@@ -7,6 +7,7 @@ import type { Actor } from "../types.js";
 export type AdminRequestInit = {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string>;
   requestId?: string;
 };
 
@@ -24,6 +25,9 @@ export async function adminFetch(
 ): Promise<unknown> {
   const headers = new Headers();
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
+  for (const [name, value] of Object.entries(init.headers ?? {})) {
+    headers.set(name, value);
+  }
 
   return requestAdmin(path, actor, init.requestId, {
     method: init.method ?? "GET",
@@ -76,7 +80,7 @@ async function requestAdmin(
   let response: Response;
   let text: string;
   try {
-    response = await fetch(config.adminApiBaseUrl + path, init);
+    response = await fetch(config.adminApiBaseUrl + path, { ...init, redirect: "error" });
     text = await response.text();
   } catch (error) {
     if (init.signal?.aborted || (error instanceof Error && error.name === "TimeoutError")) {
@@ -103,6 +107,9 @@ async function requestAdmin(
   }
 
   if (!response.ok) {
+    if (path.endsWith("/delivery/unlock")) {
+      throw new HttpError(response.status, "UNLOCK_FAILED", "Gateway declined the archive unlock.");
+    }
     const record =
       body && typeof body === "object" ? (body as Record<string, unknown>) : {};
     const code = typeof record.code === "string" ? record.code : "UPSTREAM_ERROR";

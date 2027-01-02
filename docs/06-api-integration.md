@@ -710,6 +710,35 @@ snake_case.
   install/mount metrics), `totals`, and `meta` (`consent_coverage`, `ingestion_lag_seconds`,
   `missing_samples`, `delayed`). Empty, delayed, unavailable, and missing-sample states are
   rendered distinctly in the console.
+- **Encrypted ZIP delivery v1.** Gateway exposes
+  `GET /assets/{assetId}/releases/{version}/delivery` returning flat JSON
+  `{ format: "ataraxia-zip-v1", assetId, contentVersion, zipSha256, zipBytes, sha256,
+  bytes, url }`, where `zipSha256` matches the release `sha256`, `zipBytes` is 1..134217728,
+  `bytes === zipBytes + 28 * ceil(zipBytes / 1048576)`, `sha256` is the ciphertext digest,
+  and `url` is `https://<gateway archive host>/<sha256>.zip.enc`. The manifest holds no
+  secret. `POST /assets/{assetId}/releases/{version}/delivery/unlock` (no body) returns
+  `{ sha256, key }` where `key` is standard padded base64 of a 32-byte per-archive key.
+  The encrypted file is sequential 1 MiB plaintext ZIP chunks; each frame is a 12-byte
+  nonce, AES-256-GCM ciphertext, and 16-byte tag. UTF-8 AAD is
+  `ataraxia-zip-v1:<zipSha256>:<zero-based chunk index>:<plaintext chunk byte count>`.
+  The BFF verifies ciphertext length and SHA-256 before decrypting, then plaintext
+  `zipBytes`/`zipSha256` before reading the ZIP. Redirects are rejected and no auth
+  headers are sent to the archive origin. Ciphertext is cached by digest atomically in an
+  owner-only directory (`ATARAXIA_ARCHIVE_CACHE_DIR`, files `0600`, directory `0700`); the
+  archive origin must exactly match `ATARAXIA_ARCHIVE_ORIGIN`. Every open rechecks the
+  cached digest, requests a fresh no-store unlock key, decrypts and decompresses the ZIP
+  in memory with path/count/size/ratio limits, and returns only a summary.
+- **Release verification action (BFF).**
+  `POST /api/admin/ataraxia/assets/{assetId}/releases/{version}/verify` requires the
+  `publisher` build/admin role. It resolves the release, validates the delivery manifest
+  (identity, release digest, framing, `https://<host>/<sha256>.zip.enc` URL), opens the
+  cached/fetched ciphertext, unlocks a scoped key, validates the ZIP, and returns
+  `ataraxiaReleaseVerificationSchema`:
+  `{ assetId, contentVersion, format, sha256, encryptedSha256, zipBytes, encryptedBytes,
+  entryCount, expandedBytes, cacheHit, verifyCount, verifiedAt }` with
+  `Cache-Control: no-store`. `verifyCount` counts ciphertext digest verifications for
+  that hash in the server process. Keys, entry names, and entry contents are never
+  returned, logged, or placed in errors.
 
 ## 14. Open questions to resolve with the backend
 

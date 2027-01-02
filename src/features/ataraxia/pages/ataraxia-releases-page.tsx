@@ -6,6 +6,8 @@ import {
   ataraxiaCreateBuildInputSchema,
   ataraxiaReleaseMetadataSchema,
   ataraxiaResourceIdSchema,
+  type AtaraxiaRelease,
+  type AtaraxiaReleaseVerification,
   type AtaraxiaSource,
 } from "@shared/admin-api";
 
@@ -21,13 +23,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime, formatNumber } from "@/lib/format";
 
 import { AtaraxiaFormDialog } from "../components/ataraxia-form-dialog";
-import { AtaraxiaPagination, AtaraxiaQueryState } from "../components/ataraxia-query-state";
+import {
+  AtaraxiaActionError,
+  AtaraxiaPagination,
+  AtaraxiaQueryState,
+} from "../components/ataraxia-query-state";
 import { useAtaraxiaCursor } from "../hooks/use-ataraxia-cursor";
 import { ataraxiaErrorMessage, fieldText, readableValue, validationMessage } from "../lib/ataraxia-format";
 import {
   useStartAtaraxiaBuild,
   useUploadAtaraxiaPreview,
   useUploadAtaraxiaRelease,
+  useVerifyAtaraxiaRelease,
 } from "../mutations/ataraxia.mutations";
 import {
   ataraxiaBuildQueryOptions,
@@ -324,13 +331,76 @@ function SourceInventory({ onBuild }: { onBuild: (source: AtaraxiaSource) => voi
   );
 }
 
+function ReleaseVerificationSummary({ summary }: { summary: AtaraxiaReleaseVerification }) {
+  return (
+    <Card className="p-4 sm:p-5">
+      <div role="status" className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-semibold">Encrypted archive verified</h2>
+          <Badge variant="outline">{summary.cacheHit ? "Cache hit" : "Fetched"}</Badge>
+        </div>
+        <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <dt className="text-xs text-muted-foreground">Release</dt>
+            <dd className="mt-1 break-all font-mono text-xs">
+              {summary.assetId} · v{summary.contentVersion}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Verify count</dt>
+            <dd className="mt-1 tabular-nums text-xs">{summary.verifyCount}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">ZIP / encrypted bytes</dt>
+            <dd className="mt-1 tabular-nums text-xs">
+              {formatNumber(summary.zipBytes)} / {formatNumber(summary.encryptedBytes)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Entries / expanded bytes</dt>
+            <dd className="mt-1 tabular-nums text-xs">
+              {formatNumber(summary.entryCount)} / {formatNumber(summary.expandedBytes)}
+            </dd>
+          </div>
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-xs text-muted-foreground">ZIP SHA-256</dt>
+            <dd className="mt-1 break-all font-mono text-xs">{summary.sha256}</dd>
+          </div>
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-xs text-muted-foreground">Encrypted SHA-256</dt>
+            <dd className="mt-1 break-all font-mono text-xs">{summary.encryptedSha256}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          Verified {formatDateTime(summary.verifiedAt)} · format {summary.format}
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 export function AtaraxiaReleasesPage() {
   const pagination = useAtaraxiaCursor();
   const releases = useQuery(ataraxiaReleasesQueryOptions({ cursor: pagination.cursor }));
+  const verify = useVerifyAtaraxiaRelease();
   const [dialog, setDialog] = useState<"release" | "preview" | null>(null);
   const [buildSource, setBuildSource] = useState<AtaraxiaSource | null>(null);
   const [buildId, setBuildId] = useState("");
   const [result, setResult] = useState<{ message: string; path?: string } | null>(null);
+  const [verification, setVerification] = useState<AtaraxiaReleaseVerification | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+
+  function handleVerifyRelease(release: AtaraxiaRelease) {
+    setVerification(null);
+    setVerifyError(null);
+    verify.mutate(
+      { assetId: release.assetId, contentVersion: release.contentVersion },
+      {
+        onSuccess: (summary) => setVerification(summary),
+        onError: (error) => setVerifyError(ataraxiaErrorMessage(error)),
+      },
+    );
+  }
 
   return (
     <div className="animate-in space-y-6">
@@ -365,29 +435,50 @@ export function AtaraxiaReleasesPage() {
                   <TableHead scope="col">Archive bytes</TableHead>
                   <TableHead scope="col">QA & rights</TableHead>
                   <TableHead scope="col">Created</TableHead>
+                  <TableHead scope="col" className="pr-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {releases.data.items.map((release) => (
-                  <TableRow key={release.assetId + "/" + release.contentVersion}>
-                    <TableCell className="pl-5 font-mono text-xs">{release.assetId}</TableCell>
-                    <TableCell className="tabular-nums">{release.contentVersion}</TableCell>
-                    <TableCell className="tabular-nums">{release.minAppVersionCode}</TableCell>
-                    <TableCell><Badge variant="outline" className="capitalize">{readableValue(release.status)}</Badge></TableCell>
-                    <TableCell className="tabular-nums">{formatNumber(release.archiveBytes)}</TableCell>
-                    <TableCell className="min-w-36 break-words">
-                      <div>{release.qaNotes || "—"}</div>
-                      <div className="text-xs text-muted-foreground">{release.rightsSource}</div>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(release.createdAt)}</TableCell>
-                  </TableRow>
-                ))}
+                {releases.data.items.map((release) => {
+                  const verifying =
+                    verify.isPending &&
+                    verify.variables?.assetId === release.assetId &&
+                    verify.variables?.contentVersion === release.contentVersion;
+                  return (
+                    <TableRow key={release.assetId + "/" + release.contentVersion}>
+                      <TableCell className="pl-5 font-mono text-xs">{release.assetId}</TableCell>
+                      <TableCell className="tabular-nums">{release.contentVersion}</TableCell>
+                      <TableCell className="tabular-nums">{release.minAppVersionCode}</TableCell>
+                      <TableCell><Badge variant="outline" className="capitalize">{readableValue(release.status)}</Badge></TableCell>
+                      <TableCell className="tabular-nums">{formatNumber(release.archiveBytes)}</TableCell>
+                      <TableCell className="min-w-36 break-words">
+                        <div>{release.qaNotes || "—"}</div>
+                        <div className="text-xs text-muted-foreground">{release.rightsSource}</div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(release.createdAt)}</TableCell>
+                      <TableCell className="pr-5 text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={verify.isPending}
+                          onClick={() => handleVerifyRelease(release)}
+                          aria-label={"Verify encrypted archive for " + release.assetId + " version " + release.contentVersion}
+                        >
+                          {verifying ? "Verifying…" : "Verify"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           ) : <EmptyState title="No releases uploaded" />}
           <AtaraxiaPagination cursor={pagination.cursor} nextCursor={releases.data?.nextCursor ?? null} onPrevious={pagination.previous} onNext={pagination.next} />
         </Card>
       </AtaraxiaQueryState>
+      <AtaraxiaActionError error={verifyError} />
+      {verification ? <ReleaseVerificationSummary summary={verification} /> : null}
       {dialog === "release" ? (
         <ReleaseUploadDialog onClose={() => setDialog(null)} onUploaded={(message) => {
           setResult({ message });

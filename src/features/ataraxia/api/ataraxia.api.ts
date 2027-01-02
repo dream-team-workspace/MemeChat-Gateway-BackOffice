@@ -15,6 +15,7 @@ import {
   ataraxiaPreviewSchema,
   ataraxiaReleasePageSchema,
   ataraxiaReleaseSchema,
+  ataraxiaReleaseVerificationSchema,
   ataraxiaRevisionPageSchema,
   ataraxiaRevisionSchema,
   ataraxiaSessionPageSchema,
@@ -103,6 +104,12 @@ export const ataraxiaApi = {
       body,
     });
   },
+  verifyRelease: (assetId: string, contentVersion: number) =>
+    apiRequest(
+      assetPath(assetId) + "/releases/" + contentVersion + "/verify",
+      ataraxiaReleaseVerificationSchema,
+      { method: "POST" },
+    ),
   offers: (filters: OfferFilters) =>
     apiRequest(listPath("/offers", filters), ataraxiaOfferPageSchema),
   createOffer: (input: AtaraxiaCreateOfferInput) =>

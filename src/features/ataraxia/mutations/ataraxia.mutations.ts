@@ -48,6 +48,15 @@ export function useUploadAtaraxiaRelease() {
   return useMutation({ mutationFn: ataraxiaApi.uploadRelease, onSuccess: invalidate });
 }
 
+export function useVerifyAtaraxiaRelease() {
+  const invalidate = useInvalidateAtaraxia();
+  return useMutation({
+    mutationFn: ({ assetId, contentVersion }: { assetId: string; contentVersion: number }) =>
+      ataraxiaApi.verifyRelease(assetId, contentVersion),
+    onSuccess: invalidate,
+  });
+}
+
 export function useCreateAtaraxiaOffer() {
   const invalidate = useInvalidateAtaraxia(ataraxiaKeys.offers);
   return useMutation({ mutationFn: ataraxiaApi.createOffer, onSuccess: invalidate });

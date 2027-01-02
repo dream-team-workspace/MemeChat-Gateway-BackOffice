@@ -17,12 +17,15 @@ import {
   ataraxiaCustomerGrantInputSchema,
   ataraxiaCustomerLibrarySchema,
   ataraxiaCustomerSummarySchema,
+  ataraxiaDeliveryManifestSchema,
+  ataraxiaDeliveryUnlockSchema,
   ataraxiaHealthSchema,
   ataraxiaOfferCategorySchema,
   ataraxiaOfferSchema,
   ataraxiaPreviewSchema,
   ataraxiaPublishInputSchema,
   ataraxiaReleaseSchema,
+  ataraxiaReleaseVerificationSchema,
   ataraxiaResourceIdSchema,
   ataraxiaRevisionSchema,
   ataraxiaRollbackInputSchema,
@@ -35,8 +38,10 @@ import {
   ataraxiaUpdateOfferInputSchema,
 } from "../../../shared/admin-api/index.js";
 import type { AtaraxiaRole } from "../auth/roles.js";
+import { config } from "../config.js";
 import { adminFetch, adminUpload } from "../gateway/live.js";
 import { camelize, toApiBody } from "../gateway/mappers.js";
+import { verifyReleaseArchive } from "../lib/ataraxia-delivery.js";
 import { HttpError } from "../lib/errors.js";
 import type { AppEnv } from "../types.js";
 import { jsonBody, normalizePage, readPageQuery, readUserQuery } from "./helpers.js";
@@ -65,6 +70,8 @@ const archiveUploadLimit = 128 * 1024 * 1024;
 
 const readRoles: AtaraxiaRole[] = ["readonly", "publisher", "support", "audit"];
 const publishRoles: AtaraxiaRole[] = ["publisher"];
+// Build/admin operators own release build and archive verification actions.
+const buildRoles: AtaraxiaRole[] = ["publisher"];
 const supportRoles: AtaraxiaRole[] = ["support"];
 const auditRoles: AtaraxiaRole[] = ["audit"];
 
@@ -160,6 +167,34 @@ async function request(c: Context<AppEnv>, path: string, method?: string, body?:
     body: toApiBody(body),
     requestId: c.get("requestId"),
   });
+}
+
+const releaseVersionParamSchema = z
+  .string()
+  .regex(/^[1-9][0-9]{0,8}$/, "Invalid release version.")
+  .transform(Number);
+
+async function findRelease(c: Context<AppEnv>, assetId: string, contentVersion: number) {
+  let cursor: string | null = null;
+  for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+    const query = new URLSearchParams({ limit: "200", asset_id: assetId });
+    if (cursor) query.set("cursor", cursor);
+    const result = readResponse(pageEnvelopeSchema, await request(c, "/releases?" + query));
+    let normalized;
+    try {
+      normalized = normalizePage(result, ataraxiaReleaseSchema);
+    } catch (error) {
+      if (error instanceof z.ZodError) throw contractMismatch();
+      throw error;
+    }
+    const match = normalized.items.find(
+      (release) => release.assetId === assetId && release.contentVersion === contentVersion,
+    );
+    if (match) return match;
+    if (!normalized.nextCursor || normalized.nextCursor === cursor) break;
+    cursor = normalized.nextCursor;
+  }
+  throw new HttpError(404, "NOT_FOUND", "Release not found.");
 }
 
 async function page<T extends z.ZodType>(
@@ -313,6 +348,58 @@ ataraxia.post("/assets/:assetId/releases", async (c) => {
   const input = await jsonBody(c, ataraxiaCreateReleaseInputSchema);
   const raw = await request(c, path, "POST", input);
   return c.json(readResponse(ataraxiaReleaseSchema, raw), 201);
+});
+
+ataraxia.post("/assets/:assetId/releases/:version/verify", async (c) => {
+  requireRole(c, buildRoles);
+  const assetId = ataraxiaResourceIdSchema.parse(c.req.param("assetId"));
+  const contentVersion = releaseVersionParamSchema.parse(c.req.param("version"));
+  const allowedOrigin = config.ataraxiaArchiveOrigin;
+  if (!allowedOrigin) {
+    throw new HttpError(503, "LIVE_NOT_CONFIGURED", "ATARAXIA_ARCHIVE_ORIGIN is not configured.");
+  }
+  const release = await findRelease(c, assetId, contentVersion);
+  const manifestPath =
+    assetPath(assetId) + "/releases/" + String(contentVersion) + "/delivery";
+  const manifest = readResponse(ataraxiaDeliveryManifestSchema, await request(c, manifestPath));
+  if (
+    manifest.assetId !== assetId ||
+    manifest.contentVersion !== contentVersion ||
+    manifest.zipBytes !== release.archiveBytes ||
+    manifest.zipSha256 !== release.sha256
+  ) {
+    throw new HttpError(
+      502,
+      "CONTRACT_MISMATCH",
+      "The delivery manifest does not match the release record.",
+    );
+  }
+
+  const summary = await verifyReleaseArchive({
+    manifest,
+    releaseSha256: release.sha256,
+    allowedOrigin,
+    cacheDir: config.ataraxiaArchiveCacheDir,
+    unlock: async (sha256) => {
+      const raw = await adminFetch(basePath + manifestPath + "/unlock", c.get("actor"), {
+        method: "POST",
+        headers: { "Cache-Control": "no-store" },
+        requestId: c.get("requestId"),
+      });
+      const unlock = readResponse(ataraxiaDeliveryUnlockSchema, raw);
+      if (unlock.sha256 !== sha256) {
+        throw new HttpError(
+          502,
+          "CONTRACT_MISMATCH",
+          "The unlock digest does not match the delivery manifest.",
+        );
+      }
+      return unlock.key;
+    },
+  });
+
+  c.header("Cache-Control", "no-store");
+  return c.json(ataraxiaReleaseVerificationSchema.parse(summary));
 });
 
 ataraxia.get("/offers", async (c) => {

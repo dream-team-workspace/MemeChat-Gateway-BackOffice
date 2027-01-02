@@ -224,6 +224,91 @@ export const ataraxiaAuditEntrySchema = z.object({
 
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 export const ataraxiaXmlStatusSchema = z.enum(["present", "missing", "invalid"]);
+
+export const ataraxiaArchiveFormatSchema = z.literal("ataraxia-zip-v1");
+export const ataraxiaArchiveChunkBytes = 1_048_576;
+export const ataraxiaArchiveFrameOverheadBytes = 28;
+export const ataraxiaMaxZipBytes = 134_217_728;
+
+/** Encrypted length for `ceil(zipBytes / 1 MiB)` AES-GCM frames (12-byte nonce + 16-byte tag each). */
+export function ataraxiaEncryptedArchiveBytes(zipBytes: number) {
+  return (
+    zipBytes +
+    ataraxiaArchiveFrameOverheadBytes *
+      Math.ceil(zipBytes / ataraxiaArchiveChunkBytes)
+  );
+}
+
+function parseArchiveUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+export const ataraxiaDeliveryManifestSchema = z
+  .object({
+    format: ataraxiaArchiveFormatSchema,
+    assetId: ataraxiaResourceIdSchema,
+    contentVersion: positiveIntegerSchema,
+    zipSha256: sha256Schema,
+    zipBytes: z.number().int().min(1).max(ataraxiaMaxZipBytes),
+    sha256: sha256Schema,
+    bytes: z.number().int().positive(),
+    url: z.string().min(1).max(2048),
+  })
+  .superRefine((value, ctx) => {
+    if (value.bytes !== ataraxiaEncryptedArchiveBytes(value.zipBytes)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["bytes"],
+        message: "Encrypted archive length does not match the chunk framing.",
+      });
+    }
+    const parsed = parseArchiveUrl(value.url);
+    if (
+      !parsed ||
+      parsed.protocol !== "https:" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.search !== "" ||
+      parsed.hash !== "" ||
+      parsed.pathname !== "/" + value.sha256 + ".zip.enc"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["url"],
+        message: "Archive URL must be https://<host>/<sha256>.zip.enc without credentials.",
+      });
+    }
+  });
+
+/**
+ * Per-archive unlock response. The key is standard padded base64 of 32 bytes;
+ * the canonical last-character set rejects non-canonical padding bits.
+ */
+export const ataraxiaDeliveryUnlockSchema = z.object({
+  sha256: sha256Schema,
+  key: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/, "Unlock key must be canonical padded base64."),
+});
+
+export const ataraxiaReleaseVerificationSchema = z.object({
+  assetId: ataraxiaResourceIdSchema,
+  contentVersion: positiveIntegerSchema,
+  format: ataraxiaArchiveFormatSchema,
+  sha256: sha256Schema,
+  encryptedSha256: sha256Schema,
+  zipBytes: positiveIntegerSchema,
+  encryptedBytes: positiveIntegerSchema,
+  entryCount: positiveIntegerSchema,
+  expandedBytes: positiveIntegerSchema,
+  cacheHit: z.boolean(),
+  verifyCount: positiveIntegerSchema,
+  verifiedAt: isoDateTimeSchema,
+});
 export const ataraxiaEncryptionStatusSchema = z.enum(["encrypted", "plaintext", "unknown"]);
 
 export const ataraxiaSourceSchema = z.object({
@@ -407,6 +492,9 @@ export type AtaraxiaCreateBuildInput = z.infer<typeof ataraxiaCreateBuildInputSc
 export type AtaraxiaBuildAccepted = z.infer<typeof ataraxiaBuildAcceptedSchema>;
 export type AtaraxiaBuildStatus = z.infer<typeof ataraxiaBuildStatusSchema>;
 export type AtaraxiaBuild = z.infer<typeof ataraxiaBuildSchema>;
+export type AtaraxiaDeliveryManifest = z.infer<typeof ataraxiaDeliveryManifestSchema>;
+export type AtaraxiaDeliveryUnlock = z.infer<typeof ataraxiaDeliveryUnlockSchema>;
+export type AtaraxiaReleaseVerification = z.infer<typeof ataraxiaReleaseVerificationSchema>;
 export type AtaraxiaXmlStatus = z.infer<typeof ataraxiaXmlStatusSchema>;
 export type AtaraxiaEncryptionStatus = z.infer<typeof ataraxiaEncryptionStatusSchema>;
 export type AtaraxiaSession = z.infer<typeof ataraxiaSessionSchema>;
